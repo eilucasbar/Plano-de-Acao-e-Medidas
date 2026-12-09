@@ -170,43 +170,6 @@
         padding: 5px 10px;
         font-size: 12px;
       }
-      .row-menu-btn {
-        padding: 4px 8px !important;
-        font-size: 16px !important;
-        line-height: 1;
-        min-width: 28px;
-      }
-      #row-menu {
-        position: fixed;
-        display: none;
-        min-width: 136px;
-        background: #fff;
-        border: 1px solid var(--l);
-        border-radius: 8px;
-        box-shadow: 0 8px 24px rgba(15, 42, 34, 0.16);
-        padding: 4px;
-        z-index: 1200;
-      }
-      #row-menu button {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        width: 100%;
-        border: 0;
-        background: transparent;
-        color: var(--t);
-        text-align: left;
-        padding: 8px 10px;
-        border-radius: 6px;
-        font: inherit;
-        font-size: 13px;
-        font-weight: 600;
-        cursor: pointer;
-      }
-      #row-menu button:hover {
-        background: #eef7f2;
-        color: var(--g);
-      }
       .kpis {
         display: grid;
         grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
@@ -849,7 +812,6 @@
     </main>
     <dialog id="drill"></dialog>
     <dialog id="dlg"></dialog>
-    <div id="row-menu" role="menu"></div>
     <div id="toast"></div>
 
     <script>
@@ -893,6 +855,11 @@
 
       const SETORES = Object.keys(SETORES_UTDS);
       const TODAS_UTDS = Object.values(SETORES_UTDS).flat().sort();
+      /* Plano de Superintendência: vale para todos os setores (setor = SUPER, sem UTD) */
+      const SUPER = "SUPERINTENDÊNCIA";
+      const SUPER_UTD = "Superintendência (todos os setores)";
+      const setorLabel = (s) =>
+        s === SUPER ? "SUPERINTENDÊNCIA (todos os setores)" : s;
 
       function setorDaUtd(utd) {
         if (!utd) return "";
@@ -912,7 +879,7 @@
         return "";
       }
 
-      /* Origem "Outros": guarda "Outros" em origem e o texto livre em origemOutro; exibe o texto escrito nas tabelas */
+      /* Origem "Outros": guarda "Outros" em origem e o texto livre em origemOutro */
       const origTxt = (x) =>
         x.origem === "Outros"
           ? (x.origemOutro || "").trim() || "Outros"
@@ -1142,13 +1109,14 @@
       }
 
       /* Plano de Gerência: sem UTD (vale para o setor inteiro) */
-      const GER_LABEL = "Gerência (todo o setor)";
-      const utdTxt = (x) => x.utd || GER_LABEL;
+      const GER_LABEL = "Gerência";
+      const utdTxt = (x) =>
+        x.utd || (getSetor(x) === SUPER ? SUPER_UTD : GER_LABEL);
       const grpVal = (x, k) =>
         k === "setor"
           ? getSetor(x)
           : k === "utd"
-            ? x.utd || GER_LABEL
+            ? utdTxt(x)
             : k === "origem"
               ? origTxt(x)
               : k === "indicador"
@@ -1193,10 +1161,16 @@
       function match(x, extra) {
         const st = getSetor(x);
         return (
-          (!F.orig || x.origem === F.orig || origTxt(x) === F.orig) &&
+          (!F.orig ||
+            origTxt(x) === F.orig ||
+            (F.orig === "Outros" && x.origem === "Outros")) &&
           (!F.setor || st === F.setor) &&
-          (!F.utd || x.utd === F.utd || (F.utd === GER_LABEL && !x.utd)) &&
-          (!F.ind || x.indicador === F.ind || indTxt(x) === F.ind) &&
+          (!F.utd ||
+            x.utd === F.utd ||
+            (F.utd === GER_LABEL && !x.utd && getSetor(x) !== SUPER)) &&
+          (!F.ind ||
+            indTxt(x) === F.ind ||
+            (F.ind === "Outros" && x.indicador === "Outros")) &&
           (!F.q ||
             ((h) =>
               nz(F.q)
@@ -1207,6 +1181,16 @@
         );
       }
 
+      const uniqTxt = (fn) =>
+        [
+          ...new Set([...live(S.PA), ...live(S.PM)].map(fn).filter(Boolean)),
+        ].sort();
+      const origensFiltro = () => [
+        ...ORIGENS,
+        ...uniqTxt((x) => (x.origem === "Outros" ? origTxt(x) : "")).filter(
+          (o) => !ORIGENS.includes(o),
+        ),
+      ];
       const uniq = (k) =>
         [
           ...new Set(
@@ -1215,6 +1199,7 @@
         ].sort();
 
       function utdsParaFiltro() {
+        if (F.setor === SUPER) return [];
         const base =
           F.setor && SETORES_UTDS[F.setor] ? SETORES_UTDS[F.setor] : TODAS_UTDS;
         const extras = uniq("utd").filter(
@@ -1240,25 +1225,18 @@
           .join("");
         $("#usr").textContent = "👤 " + user + " (Sair)";
         const utdList = utdsParaFiltro();
-        const origCustom = [
-          ...new Set(
-            [...live(S.PA), ...live(S.PM)]
-              .map((x) => origTxt(x))
-              .filter((o) => o && !ORIGENS.includes(o) && o !== "Outros"),
-          ),
-        ].sort();
-        const indList = [
-          ...new Set(
-            [...live(S.PA), ...live(S.PM)]
-              .map((x) => indTxt(x))
-              .filter(Boolean),
-          ),
-        ].sort();
         $("#flt").innerHTML =
-          `<select id="fo"><option value="">Todas as origens</option>${[...ORIGENS, ...origCustom, "Outros"].map((o) => `<option ${F.orig == o ? "selected" : ""}>${esc(o)}</option>`).join("")}</select>` +
-          `<select id="fset"><option value="">Todos os setores</option>${SETORES.map((s) => `<option ${F.setor == s ? "selected" : ""}>${esc(s)}</option>`).join("")}</select>` +
+          `<select id="fo"><option value="">Todas as origens</option>${origensFiltro()
+            .map(
+              (o) =>
+                `<option ${F.orig == o ? "selected" : ""}>${esc(o)}</option>`,
+            )
+            .join("")}</select>` +
+          `<select id="fset"><option value="">Todos os setores</option>${[...SETORES, SUPER].map((s) => `<option value="${esc(s)}" ${F.setor == s ? "selected" : ""}>${esc(setorLabel(s))}</option>`).join("")}</select>` +
           `<select id="fu"><option value="">Todas as UTDs</option><option ${F.utd == GER_LABEL ? "selected" : ""}>${GER_LABEL}</option>${utdList.map((u) => `<option ${F.utd == u ? "selected" : ""}>${esc(u)}</option>`).join("")}</select>` +
-          `<select id="fi"><option value="">Todos os indicadores</option>${indList
+          `<select id="fi"><option value="">Todos os indicadores</option>${uniqTxt(
+            indTxt,
+          )
             .map(
               (u) =>
                 `<option ${F.ind == u ? "selected" : ""}>${esc(u)}</option>`,
@@ -1285,26 +1263,32 @@
             : "");
       }
 
-
       /* ===== Exportação para Excel (.xlsx) — gerado no navegador, sem bibliotecas ===== */
       const _crcT = (() => {
         const t = [];
         for (let n = 0; n < 256; n++) {
           let c = n;
-          for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+          for (let k = 0; k < 8; k++)
+            c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
           t[n] = c >>> 0;
         }
         return t;
       })();
       const _crc32 = (b) => {
         let c = 0xffffffff;
-        for (let i = 0; i < b.length; i++) c = _crcT[(c ^ b[i]) & 255] ^ (c >>> 8);
+        for (let i = 0; i < b.length; i++)
+          c = _crcT[(c ^ b[i]) & 255] ^ (c >>> 8);
         return (c ^ 0xffffffff) >>> 0;
       };
       function _zip(files) {
         const enc = new TextEncoder(),
           u16 = (v) => [v & 255, (v >> 8) & 255],
-          u32 = (v) => [v & 255, (v >> 8) & 255, (v >> 16) & 255, (v >>> 24) & 255],
+          u32 = (v) => [
+            v & 255,
+            (v >> 8) & 255,
+            (v >> 16) & 255,
+            (v >>> 24) & 255,
+          ],
           parts = [],
           cen = [];
         let off = 0;
@@ -1313,7 +1297,22 @@
             data = enc.encode(f.text),
             crc = _crc32(data),
             sz = data.length;
-          const lh = new Uint8Array([0x50, 0x4b, 3, 4, ...u16(20), ...u16(0x0800), ...u16(0), ...u16(0), ...u16(0x21), ...u32(crc), ...u32(sz), ...u32(sz), ...u16(nm.length), ...u16(0)]);
+          const lh = new Uint8Array([
+            0x50,
+            0x4b,
+            3,
+            4,
+            ...u16(20),
+            ...u16(0x0800),
+            ...u16(0),
+            ...u16(0),
+            ...u16(0x21),
+            ...u32(crc),
+            ...u32(sz),
+            ...u32(sz),
+            ...u16(nm.length),
+            ...u16(0),
+          ]);
           parts.push(lh, nm, data);
           cen.push({ nm, crc, sz, off });
           off += lh.length + nm.length + sz;
@@ -1321,16 +1320,64 @@
         let cs = 0;
         const cparts = [];
         cen.forEach((c) => {
-          const h = new Uint8Array([0x50, 0x4b, 1, 2, ...u16(20), ...u16(20), ...u16(0x0800), ...u16(0), ...u16(0), ...u16(0x21), ...u32(c.crc), ...u32(c.sz), ...u32(c.sz), ...u16(c.nm.length), ...u16(0), ...u16(0), ...u16(0), ...u16(0), ...u32(0), ...u32(c.off)]);
+          const h = new Uint8Array([
+            0x50,
+            0x4b,
+            1,
+            2,
+            ...u16(20),
+            ...u16(20),
+            ...u16(0x0800),
+            ...u16(0),
+            ...u16(0),
+            ...u16(0x21),
+            ...u32(c.crc),
+            ...u32(c.sz),
+            ...u32(c.sz),
+            ...u16(c.nm.length),
+            ...u16(0),
+            ...u16(0),
+            ...u16(0),
+            ...u16(0),
+            ...u32(0),
+            ...u32(c.off),
+          ]);
           cparts.push(h, c.nm);
           cs += h.length + c.nm.length;
         });
-        const end = new Uint8Array([0x50, 0x4b, 5, 6, ...u16(0), ...u16(0), ...u16(cen.length), ...u16(cen.length), ...u32(cs), ...u32(off), ...u16(0)]);
-        return new Blob([...parts, ...cparts, end], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+        const end = new Uint8Array([
+          0x50,
+          0x4b,
+          5,
+          6,
+          ...u16(0),
+          ...u16(0),
+          ...u16(cen.length),
+          ...u16(cen.length),
+          ...u32(cs),
+          ...u32(off),
+          ...u16(0),
+        ]);
+        return new Blob([...parts, ...cparts, end], {
+          type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        });
       }
-      const _x = (v) => String(v).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-      const _col = (i) => { let s = ""; for (i++; i > 0; i = Math.floor((i - 1) / 26)) s = String.fromCharCode(65 + ((i - 1) % 26)) + s; return s; };
-      const _serial = (d) => { const [y, m, dd] = d.split("-").map(Number); return (Date.UTC(y, m - 1, dd) - Date.UTC(1899, 11, 30)) / 864e5; };
+      const _x = (v) =>
+        String(v)
+          .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "")
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;");
+      const _col = (i) => {
+        let s = "";
+        for (i++; i > 0; i = Math.floor((i - 1) / 26))
+          s = String.fromCharCode(65 + ((i - 1) % 26)) + s;
+        return s;
+      };
+      const _serial = (d) => {
+        const [y, m, dd] = d.split("-").map(Number);
+        return (Date.UTC(y, m - 1, dd) - Date.UTC(1899, 11, 30)) / 864e5;
+      };
 
       /* cols: [{h, w, t}] t: s=texto, w=texto longo (quebra linha), d=data, n=número, p=percentual, a=automático */
       function buildXlsx(sheetName, cols, rows) {
@@ -1338,25 +1385,57 @@
           const ref = _col(ci) + (r + 1);
           if (v == null || v === "") return "";
           let t = c.t;
-          if (t === "a") t = typeof v === "number" || (v !== "" && isFinite(String(v).replace(",", "."))) ? "n" : "s";
-          if (t === "d") return /^\d{4}-\d{2}-\d{2}$/.test(v) ? `<c r="${ref}" s="2"><v>${_serial(v)}</v></c>` : `<c r="${ref}" t="inlineStr"><is><t>${_x(v)}</t></is></c>`;
+          if (t === "a")
+            t =
+              typeof v === "number" ||
+              (v !== "" && isFinite(String(v).replace(",", ".")))
+                ? "n"
+                : "s";
+          if (t === "d")
+            return /^\d{4}-\d{2}-\d{2}$/.test(v)
+              ? `<c r="${ref}" s="2"><v>${_serial(v)}</v></c>`
+              : `<c r="${ref}" t="inlineStr"><is><t>${_x(v)}</t></is></c>`;
           if (t === "n" || t === "p") {
             const n = +String(v).replace(",", ".");
-            return isFinite(n) ? `<c r="${ref}" s="${t === "p" ? 3 : 4}"><v>${n}</v></c>` : `<c r="${ref}" t="inlineStr"><is><t>${_x(v)}</t></is></c>`;
+            return isFinite(n)
+              ? `<c r="${ref}" s="${t === "p" ? 3 : 4}"><v>${n}</v></c>`
+              : `<c r="${ref}" t="inlineStr"><is><t>${_x(v)}</t></is></c>`;
           }
           return `<c r="${ref}"${t === "w" ? ' s="5"' : ""} t="inlineStr"><is><t xml:space="preserve">${_x(v)}</t></is></c>`;
         };
-        const head = cols.map((c, i) => `<c r="${_col(i)}1" s="1" t="inlineStr"><is><t>${_x(c.h)}</t></is></c>`).join("");
-        const body = rows.map((row, r) => `<row r="${r + 2}">${row.map((v, i) => cell(v, cols[i], r + 1, i)).join("")}</row>`).join("");
+        const head = cols
+          .map(
+            (c, i) =>
+              `<c r="${_col(i)}1" s="1" t="inlineStr"><is><t>${_x(c.h)}</t></is></c>`,
+          )
+          .join("");
+        const body = rows
+          .map(
+            (row, r) =>
+              `<row r="${r + 2}">${row.map((v, i) => cell(v, cols[i], r + 1, i)).join("")}</row>`,
+          )
+          .join("");
         const last = _col(cols.length - 1) + (rows.length + 1);
         const sheet = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="15"/><cols>${cols.map((c, i) => `<col min="${i + 1}" max="${i + 1}" width="${c.w || 14}" customWidth="1"/>`).join("")}</cols><sheetData><row r="1" ht="30" customHeight="1">${head}</row>${body}</sheetData><autoFilter ref="A1:${last}"/></worksheet>`;
         const styles = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="dd/mm/yyyy"/></numFmts><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF0B7A3D"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="6"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="9" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="4" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
         const nm = _x(sheetName).slice(0, 31);
         return _zip([
-          { name: "[Content_Types].xml", text: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>` },
-          { name: "_rels/.rels", text: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>` },
-          { name: "xl/workbook.xml", text: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="${nm}" sheetId="1" r:id="rId1"/></sheets></workbook>` },
-          { name: "xl/_rels/workbook.xml.rels", text: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>` },
+          {
+            name: "[Content_Types].xml",
+            text: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>`,
+          },
+          {
+            name: "_rels/.rels",
+            text: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`,
+          },
+          {
+            name: "xl/workbook.xml",
+            text: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="${nm}" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+          },
+          {
+            name: "xl/_rels/workbook.xml.rels",
+            text: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`,
+          },
           { name: "xl/styles.xml", text: styles },
           { name: "xl/worksheets/sheet1.xml", text: sheet },
         ]);
@@ -1365,43 +1444,114 @@
       function exportXlsx(t) {
         let cols, rows, nome;
         if (t === "pa") {
-          let a = live(S.PA).filter((p) => match(p, (p) => !F.st || stat(p) == F.st));
-          a = srt("pa", a, (p, k) => (k == "st" ? stat(p) : k == "setor" ? getSetor(p) : k == "origem" ? origTxt(p) : k == "indicador" ? indTxt(p) : p[k] || ""));
+          let a = live(S.PA).filter((p) =>
+            match(p, (p) => !F.st || stat(p) == F.st),
+          );
+          a = srt("pa", a, (p, k) =>
+            k == "st" ? stat(p) : k == "setor" ? getSetor(p) : p[k] || "",
+          );
           const pmMap = new Map(live(S.PM).map((m) => [m.id, m]));
           cols = [
-            { h: "ID", w: 16, t: "s" }, { h: "Origem", w: 34, t: "w" }, { h: "Setor", w: 14, t: "s" }, { h: "UTD", w: 24, t: "s" },
-            { h: "Indicador", w: 36, t: "w" }, { h: "Ação (o quê / por quê)", w: 50, t: "w" }, { h: "Causa", w: 36, t: "w" },
-            { h: "Como", w: 36, t: "w" }, { h: "Onde", w: 22, t: "w" }, { h: "Quem", w: 22, t: "w" },
-            { h: "Início previsto", w: 13, t: "d" }, { h: "Fim previsto", w: 13, t: "d" }, { h: "Início real", w: 13, t: "d" }, { h: "Fim real", w: 13, t: "d" },
-            { h: "Custo", w: 14, t: "a" }, { h: "Status", w: 14, t: "s" }, { h: "Observações", w: 36, t: "w" }, { h: "Medida vinculada", w: 50, t: "w" },
+            { h: "ID", w: 16, t: "s" },
+            { h: "Origem", w: 34, t: "w" },
+            { h: "Setor", w: 14, t: "s" },
+            { h: "UTD", w: 24, t: "s" },
+            { h: "Indicador", w: 36, t: "w" },
+            { h: "Ação (o quê / por quê)", w: 50, t: "w" },
+            { h: "Causa", w: 36, t: "w" },
+            { h: "Como", w: 36, t: "w" },
+            { h: "Onde", w: 22, t: "w" },
+            { h: "Quem", w: 22, t: "w" },
+            { h: "Início previsto", w: 13, t: "d" },
+            { h: "Fim previsto", w: 13, t: "d" },
+            { h: "Início real", w: 13, t: "d" },
+            { h: "Fim real", w: 13, t: "d" },
+            { h: "Custo", w: 14, t: "a" },
+            { h: "Status", w: 14, t: "s" },
+            { h: "Observações", w: 36, t: "w" },
+            { h: "Medida vinculada", w: 50, t: "w" },
           ];
           rows = a.map((p) => {
             const m = p.pmId ? pmMap.get(p.pmId) : null;
-            return [p.id, origTxt(p), getSetor(p), utdTxt(p), indTxt(p), p.acao, p.causa, p.como, p.onde, p.quem, p.ip, p.fp, p.ir, p.fr, p.custo, stat(p), p.obs, m ? m.id + " - " + (m.medida || "") : p.pmId || ""];
+            return [
+              p.id,
+              origTxt(p),
+              getSetor(p),
+              utdTxt(p),
+              indTxt(p),
+              p.acao,
+              p.causa,
+              p.como,
+              p.onde,
+              p.quem,
+              p.ip,
+              p.fp,
+              p.ir,
+              p.fr,
+              p.custo,
+              stat(p),
+              p.obs,
+              m ? m.id + " - " + (m.medida || "") : p.pmId || "",
+            ];
           });
           nome = "Planos_de_Acao";
         } else {
           let a = live(S.PM).filter((m) => match(m));
-          a = srt("pm", a, (m, k) => (k == "pct" ? (pm(m)?.pct ?? -1) : k == "setor" ? getSetor(m) : k == "origem" ? origTxt(m) : k == "indicador" ? indTxt(m) : m[k] || ""));
+          a = srt("pm", a, (m, k) =>
+            k == "pct"
+              ? (pm(m)?.pct ?? -1)
+              : k == "setor"
+                ? getSetor(m)
+                : m[k] || "",
+          );
           const paMap = new Map(live(S.PA).map((p) => [p.id, p]));
           cols = [
-            { h: "ID", w: 16, t: "s" }, { h: "Origem", w: 34, t: "w" }, { h: "Setor", w: 14, t: "s" }, { h: "UTD", w: 24, t: "s" },
-            { h: "Indicador", w: 36, t: "w" }, { h: "Medida", w: 50, t: "w" }, { h: "Unidade", w: 10, t: "s" }, { h: "Sentido", w: 22, t: "s" },
-            { h: "Meta", w: 12, t: "n" }, { h: "Previsto (acum./média)", w: 16, t: "n" }, { h: "Real (acum./média)", w: 16, t: "n" },
-            { h: "Atingimento", w: 13, t: "p" }, { h: "Status", w: 14, t: "s" },
+            { h: "ID", w: 16, t: "s" },
+            { h: "Origem", w: 34, t: "w" },
+            { h: "Setor", w: 14, t: "s" },
+            { h: "UTD", w: 24, t: "s" },
+            { h: "Indicador", w: 36, t: "w" },
+            { h: "Medida", w: 50, t: "w" },
+            { h: "Unidade", w: 10, t: "s" },
+            { h: "Sentido", w: 22, t: "s" },
+            { h: "Meta", w: 12, t: "n" },
+            { h: "Previsto (acum./média)", w: 16, t: "n" },
+            { h: "Real (acum./média)", w: 16, t: "n" },
+            { h: "Atingimento", w: 13, t: "p" },
+            { h: "Status", w: 14, t: "s" },
             ...MES.map((mm) => ({ h: "Prev. " + mm, w: 10, t: "n" })),
             ...MES.map((mm) => ({ h: "Real " + mm, w: 10, t: "n" })),
             { h: "Ação vinculada", w: 50, t: "w" },
           ];
           rows = a.map((m) => {
-            const r = pm(m), p = m.paId ? paMap.get(m.paId) : null;
-            return [m.id, origTxt(m), getSetor(m), utdTxt(m), indTxt(m), m.medida, m.unid, m.sentido, m.meta, r ? r.P : "", r ? r.R : "", r ? r.pct : "", r ? r.s : "Sem apuração", ...MES.map((_, i) => m.prev[i]), ...MES.map((_, i) => m.real[i]), p ? p.id + " - " + (p.acao || "") : m.paId || ""];
+            const r = pm(m),
+              p = m.paId ? paMap.get(m.paId) : null;
+            return [
+              m.id,
+              origTxt(m),
+              getSetor(m),
+              utdTxt(m),
+              indTxt(m),
+              m.medida,
+              m.unid,
+              m.sentido,
+              m.meta,
+              r ? r.P : "",
+              r ? r.R : "",
+              r ? r.pct : "",
+              r ? r.s : "Sem apuração",
+              ...MES.map((_, i) => m.prev[i]),
+              ...MES.map((_, i) => m.real[i]),
+              p ? p.id + " - " + (p.acao || "") : m.paId || "",
+            ];
           });
           nome = "Planos_de_Medidas";
         }
-        if (!rows.length) return toast("Nada para exportar com os filtros atuais.");
+        if (!rows.length)
+          return toast("Nada para exportar com os filtros atuais.");
         const blob = buildXlsx(nome.replace(/_/g, " "), cols, rows);
-        const url = URL.createObjectURL(blob), a = document.createElement("a");
+        const url = URL.createObjectURL(blob),
+          a = document.createElement("a");
         a.href = url;
         a.download = nome + "_" + today() + ".xlsx";
         document.body.appendChild(a);
@@ -1457,7 +1607,8 @@
               w.push("fim real anterior ao início real");
             if (!p.pmId || !pmMap.has(p.pmId))
               w.push("sem Plano de Medida vinculado");
-            if (w.length) a.push({ t: "pa", id: p.id, u: utdTxt(p), x: p.acao, w });
+            if (w.length)
+              a.push({ t: "pa", id: p.id, u: utdTxt(p), x: p.acao, w });
           });
         live(S.PM)
           .filter((m) => match(m))
@@ -1612,14 +1763,12 @@
         const grp = (k, label) => {
           const g = {};
           paList.forEach((p) => {
-            const key =
-              grpVal(p, k) || "(Não informado)";
+            const key = grpVal(p, k) || "(Não informado)";
             (g[key] ??= { pa: {}, m: [0, 0] }).pa[stat(p)] =
               (g[key].pa[stat(p)] || 0) + 1;
           });
           mm.forEach((m) => {
-            const key =
-              grpVal(m, k) || "(Não informado)";
+            const key = grpVal(m, k) || "(Não informado)";
             const r = pm(m);
             (g[key] ??= { pa: {}, m: [0, 0] }).m[1] += r ? 1 : 0;
             if (r && r.s == "Adequado") g[key].m[0]++;
@@ -1768,14 +1917,10 @@
           mode = "both";
           const k = sub;
           filteredPA = allPA.filter(
-            (p) =>
-              (grpVal(p, k) || "(Não informado)") ===
-              val,
+            (p) => (grpVal(p, k) || "(Não informado)") === val,
           );
           filteredPM = allPM.filter(
-            (m) =>
-              (grpVal(m, k) || "(Não informado)") ===
-              val,
+            (m) => (grpVal(m, k) || "(Não informado)") === val,
           );
           const lblMap = {
             origem: "Origem",
@@ -1793,10 +1938,16 @@
                 if (k === "origem") F.orig = val;
                 else if (k === "setor") {
                   F.setor = val;
-                  if (F.utd && F.utd !== GER_LABEL && setorDaUtd(F.utd) !== val) F.utd = "";
+                  if (F.utd && F.utd !== GER_LABEL && setorDaUtd(F.utd) !== val)
+                    F.utd = "";
                 } else if (k === "utd") {
-                  F.utd = val;
-                  F.setor = setorDaUtd(val) || F.setor;
+                  if (val === SUPER_UTD) {
+                    F.setor = SUPER;
+                    F.utd = "";
+                  } else {
+                    F.utd = val;
+                    F.setor = setorDaUtd(val) || F.setor;
+                  }
                 } else if (k === "indicador") F.ind = val;
                 tab = activeDrill.viewTab === "pm" ? "pm" : "pa";
               },
@@ -1988,15 +2139,7 @@
         );
         const pmMap = new Map(live(S.PM).map((m) => [m.id, m]));
         a = srt("pa", a, (p, k) =>
-          k == "st"
-            ? stat(p)
-            : k == "setor"
-              ? getSetor(p)
-              : k == "origem"
-                ? origTxt(p)
-                : k == "indicador"
-                  ? indTxt(p)
-                  : p[k] || "",
+          k == "st" ? stat(p) : k == "setor" ? getSetor(p) : p[k] || "",
         );
         return `<div class="card"><small>${a.length} ação(ões) · clique na linha para editar a Ação e sua Medida vinculada</small><table>${th(
           "pa",
@@ -2012,12 +2155,11 @@
             ["fp", "Fim prev."],
             ["fr", "Fim real"],
             ["st", "Status"],
-            ["dup", ""],
           ],
-        )}${a
+        ).replace(/<\/tr>$/, "<th></th></tr>")}${a
           .map((p) => {
             const m = p.pmId ? pmMap.get(p.pmId) : null;
-            return `<tr class="row" data-e="pa:${p.id}"><td>${esc(origTxt(p) || "–")}</td><td>${esc(getSetor(p) || "–")}</td><td>${esc(utdTxt(p))}</td><td>${esc(indTxt(p))}</td><td>${esc(p.acao)}</td><td>${m ? `<span class="link-badge" title="${esc(m.medida)}">🔗 ${esc(m.id)}: ${esc(m.medida.slice(0, 32))}${m.medida.length > 32 ? "…" : ""}</span>` : '<span class="warn">Sem vínculo</span>'}</td><td>${esc(p.quem)}</td><td>${fd(p.ip)}</td><td>${fd(p.fp)}${p.ip && p.fp && p.fp < p.ip ? ' <span class="warn" title="Fim anterior ao início">⚠</span>' : ""}</td><td>${fd(p.fr)}</td><td>${tag(stat(p))}</td><td style="text-align:center"><button class="btn s sm row-menu-btn" data-menu="pa:${esc(p.id)}" title="Opções" aria-label="Opções">⋮</button></td></tr>`;
+            return `<tr class="row" data-e="pa:${p.id}"><td>${esc(origTxt(p) || "–")}</td><td>${esc(getSetor(p) || "–")}</td><td>${esc(utdTxt(p))}</td><td>${esc(indTxt(p))}</td><td>${esc(p.acao)}</td><td>${m ? `<span class="link-badge" title="${esc(m.medida)}">🔗 ${esc(m.id)}: ${esc(m.medida.slice(0, 32))}${m.medida.length > 32 ? "…" : ""}</span>` : '<span class="warn">Sem vínculo</span>'}</td><td>${esc(p.quem)}</td><td>${fd(p.ip)}</td><td>${fd(p.fp)}${p.ip && p.fp && p.fp < p.ip ? ' <span class="warn" title="Fim anterior ao início">⚠</span>' : ""}</td><td>${fd(p.fr)}</td><td>${tag(stat(p))}</td><td><button class="btn s" data-dup="pa:${p.id}" title="Criar uma cópia deste plano (Ação + Medida)">Duplicar</button></td></tr>`;
           })
           .join("")}</table></div>`;
       }
@@ -2030,11 +2172,7 @@
             ? (pm(m)?.pct ?? -1)
             : k == "setor"
               ? getSetor(m)
-              : k == "origem"
-                ? origTxt(m)
-                : k == "indicador"
-                  ? indTxt(m)
-                  : m[k] || "",
+              : m[k] || "",
         );
         return `<div class="card"><small>${a.length} medida(s) · adequado ≥100% · atenção ≥80% · crítico &lt;80% · clique na linha para editar</small><table>${th(
           "pm",
@@ -2059,23 +2197,11 @@
           .join("")}</table></div>`;
       }
 
-      function edit(t, id, dupFromId = null) {
+      function edit(t, id, dup) {
         /* Todo Plano de Ação está vinculado a um Plano de Medida e vice-versa */
         let origPA = null,
           origPM = null;
-        let srcPA = null,
-          srcPM = null;
-        if (dupFromId) {
-          if (t === "pa") {
-            srcPA = S.PA.find((x) => x.id === dupFromId) || null;
-            if (srcPA && srcPA.pmId)
-              srcPM = S.PM.find((x) => x.id === srcPA.pmId) || null;
-          } else {
-            srcPM = S.PM.find((x) => x.id === dupFromId) || null;
-            if (srcPM && srcPM.paId)
-              srcPA = S.PA.find((x) => x.id === srcPM.paId) || null;
-          }
-        } else if (id) {
+        if (id) {
           if (t === "pa") {
             origPA = S.PA.find((x) => x.id === id) || null;
             if (origPA && origPA.pmId)
@@ -2087,37 +2213,43 @@
           }
         }
 
-        const isDup = Boolean(dupFromId && (srcPA || srcPM));
+        /* Duplicar: usa o plano como modelo e abre como NOVO (novos IDs, sem datas reais) */
+        const srcPA = dup ? origPA : null,
+          srcPM = dup ? origPM : null;
+        if (dup) {
+          origPA = null;
+          origPM = null;
+        }
+        const cl = (o) => JSON.parse(JSON.stringify(o));
         const isNew = !origPA && !origPM;
-        const defaultOrig = F.orig || "";
+        const defaultOrig = ORIGENS.includes(F.orig) ? F.orig : "";
         const defaultSetor =
           F.setor ||
           setorDaOrigem(defaultOrig) ||
           (F.utd ? setorDaUtd(F.utd) : "");
         const defaultUtd = F.utd || "";
 
-        const xPA = origPA
-          ? JSON.parse(JSON.stringify(origPA))
-          : srcPA
-            ? {
-                ...JSON.parse(JSON.stringify(srcPA)),
-                id: uid("PA"),
-                ir: "",
-                fr: "",
-                sm: "",
-                pmId: "",
-                del: undefined,
-                upd: undefined,
-                by: undefined,
-              }
+        const xPA = srcPA
+          ? Object.assign(cl(srcPA), {
+              id: uid("PA"),
+              ir: "",
+              fr: "",
+              sm: "",
+              pmId: "",
+              upd: undefined,
+              by: undefined,
+              del: undefined,
+            })
+          : origPA
+            ? cl(origPA)
             : {
                 id: uid("PA"),
-                origem: (origPM || srcPM)?.origem || defaultOrig,
-                origemOutro: (origPM || srcPM)?.origemOutro || "",
-                setor: origPM || srcPM ? getSetor(origPM || srcPM) : defaultSetor,
-                utd: (origPM || srcPM)?.utd || defaultUtd,
-                indicador: (origPM || srcPM)?.indicador || F.ind || "",
-                indicadorOutro: (origPM || srcPM)?.indicadorOutro || "",
+                origem: origPM?.origem || defaultOrig,
+                setor: origPM ? getSetor(origPM) : defaultSetor,
+                utd: origPM?.utd || defaultUtd,
+                indicador:
+                  origPM?.indicador ||
+                  (INDICADORES.includes(F.ind) ? F.ind : ""),
                 acao: "",
                 causa: "",
                 como: "",
@@ -2133,29 +2265,23 @@
                 pmId: origPM ? origPM.id : "",
               };
 
-        const xPM = origPM
-          ? JSON.parse(JSON.stringify(origPM))
-          : srcPM
-            ? {
-                ...JSON.parse(JSON.stringify(srcPM)),
-                id: uid("PM"),
-                prev: Array.isArray(srcPM.prev)
-                  ? [...srcPM.prev]
-                  : Array(12).fill(null),
-                real: Array(12).fill(null),
-                paId: xPA.id,
-                del: undefined,
-                upd: undefined,
-                by: undefined,
-              }
+        const xPM = srcPM
+          ? Object.assign(cl(srcPM), {
+              id: uid("PM"),
+              real: Array(12).fill(null),
+              paId: "",
+              upd: undefined,
+              by: undefined,
+              del: undefined,
+            })
+          : origPM
+            ? cl(origPM)
             : {
                 id: uid("PM"),
                 origem: xPA.origem,
-                origemOutro: xPA.origemOutro || "",
                 setor: xPA.setor,
                 utd: xPA.utd,
                 indicador: xPA.indicador,
-                indicadorOutro: xPA.indicadorOutro || "",
                 medida: "",
                 unid: "Qtd",
                 sentido: "Quanto Maior Melhor",
@@ -2178,6 +2304,8 @@
         const outrasPMs = live(S.PM).filter((m) => m.id !== xPM.id);
 
         const buildUtdOptions = (setorSel, utdAtual) => {
+          if (setorSel === SUPER)
+            return `<option value="" selected>Superintendência — todos os setores (sem UTD)</option>`;
           const lista =
             setorSel && SETORES_UTDS[setorSel]
               ? SETORES_UTDS[setorSel]
@@ -2186,7 +2314,7 @@
             ...new Set([...lista, ...(utdAtual ? [utdAtual] : [])]),
           ];
           return (
-            `<option value="">Gerência — todo o setor (sem UTD)</option>` +
+            `<option value="">GERÊNCIA</option>` +
             opts
               .map(
                 (u) =>
@@ -2210,10 +2338,10 @@
           <div><label>Setor*</label>
             <select id="f-setor" data-pa="setor">
               <option value="">Selecione o setor...</option>
-              ${SETORES.map((s) => `<option value="${esc(s)}" ${xPA.setor === s ? "selected" : ""}>${esc(s)}</option>`).join("")}
+              ${[...SETORES, SUPER].map((s) => `<option value="${esc(s)}" ${xPA.setor === s ? "selected" : ""}>${esc(setorLabel(s))}</option>`).join("")}
             </select>
           </div>
-          <div><label>Unidade (UTD) <small style="font-weight:400;color:var(--m)">— opcional: deixe em "Gerência" para um plano do setor inteiro</small></label>
+          <div><label>Unidade <small style="font-weight:400;color:var(--m)"> </small></label>
             <select id="f-utd" data-pa="utd">
               ${buildUtdOptions(xPA.setor, xPA.utd)}
             </select>
@@ -2257,9 +2385,8 @@
         `;
 
         $("#dlg").innerHTML =
-          `<div class="mh"><span>${isDup ? "Duplicar Plano Integrado (Novo Registro)" : isNew ? "Novo Plano Integrado (Ação + Medida)" : "Editar Plano Integrado (Ação + Medida)"}</span><small>${esc(xPA.id)} ⇄ ${esc(xPM.id)}</small></div><div class="mb"><div class="f">${h}</div>${dlst}<p class="warn" id="er"></p></div><div class="mf">${!isNew ? '<button class="btn d" id="del" style="margin-right:auto">Excluir Ação e Medida</button><button class="btn s" id="dup" title="Criar uma cópia deste plano de ação e sua medida vinculada">Duplicar Plano</button>' : ""}<button class="btn s" id="cx">Cancelar</button><button class="btn" id="ok">Salvar Ação e Medida</button></div>`;
+          `<div class="mh"><span>${dup ? "Duplicando Plano Integrado: revise os dados e salve" : isNew ? "Novo Plano Integrado (Ação + Medida)" : "Editar Plano Integrado (Ação + Medida)"}</span><small>${esc(xPA.id)} ⇄ ${esc(xPM.id)}</small></div><div class="mb"><div class="f">${h}</div>${dlst}<p class="warn" id="er"></p></div><div class="mf">${!isNew ? '<button class="btn d" id="del" style="margin-right:auto">Excluir Ação e Medida</button><button class="btn s" id="dup">Duplicar</button>' : ""}<button class="btn s" id="cx">Cancelar</button><button class="btn" id="ok">Salvar Ação e Medida</button></div>`;
         $("#dlg").showModal();
-        if (isDup) toast("Plano duplicado! Ajuste os dados desejados e clique em Salvar.");
 
         /* Sincronização dinâmica de Origem -> Setor -> UTD dentro do Modal */
         const selOrig = $("#f-origem");
@@ -2276,12 +2403,21 @@
         applyInd();
         selInd.onchange = applyInd;
         const ensureIndOpt = (v) => {
-          if (v && v !== "Outros" && ![...selInd.options].some((o) => o.value === v)) {
+          if (
+            v &&
+            v !== "Outros" &&
+            ![...selInd.options].some((o) => o.value === v)
+          ) {
             const op = document.createElement("option");
             op.value = op.textContent = v;
             selInd.insertBefore(op, selInd.lastElementChild);
           }
         };
+
+        const applySuper = () => {
+          selUtd.disabled = selSetor.value === SUPER;
+        };
+        applySuper();
 
         selOrig.onchange = () => {
           applyOrg();
@@ -2293,6 +2429,7 @@
               ? utdAtual
               : "";
             selUtd.innerHTML = buildUtdOptions(stAuto, utdValida);
+            applySuper();
           }
         };
 
@@ -2302,6 +2439,7 @@
           const utdValida =
             !st || SETORES_UTDS[st]?.includes(utdAtual) ? utdAtual : "";
           selUtd.innerHTML = buildUtdOptions(st, utdValida);
+          applySuper();
         };
 
         selUtd.onchange = () => {
@@ -2326,6 +2464,7 @@
               });
               selSetor.value = getSetor(p);
               selUtd.innerHTML = buildUtdOptions(selSetor.value, p.utd);
+              applySuper();
               applyOrg();
               applyInd();
             }
@@ -2357,9 +2496,9 @@
 
         if (!isNew) {
           $("#dup").onclick = () => {
-            const srcType = origPA ? "pa" : "pm";
-            const srcId = origPA ? origPA.id : origPM.id;
-            edit(srcType, null, srcId);
+            const [tt, ii] = origPA ? ["pa", origPA.id] : ["pm", origPM.id];
+            $("#dlg").close();
+            edit(tt, ii, true);
           };
           $("#del").onclick = () => {
             if (
@@ -2412,6 +2551,7 @@
             );
 
           /* Sincroniza metadados compartilhados entre Ação e Medida */
+          if (xPA.setor === SUPER) xPA.utd = "";
           if (xPA.origem !== "Outros") xPA.origemOutro = "";
           xPM.origem = xPA.origem;
           xPM.origemOutro = xPA.origemOutro;
@@ -2471,44 +2611,6 @@
         };
       }
 
-      function closeRowMenu() {
-        const m = $("#row-menu");
-        if (m) {
-          m.style.display = "none";
-          m.innerHTML = "";
-          m.dataset.openTarget = "";
-        }
-      }
-
-      function openRowMenu(btn, target) {
-        const m = $("#row-menu");
-        if (m.style.display === "block" && m.dataset.openTarget === target) {
-          closeRowMenu();
-          return;
-        }
-        m.dataset.openTarget = target;
-        m.innerHTML = `
-          <button type="button" role="menuitem" data-menu-act="edit" data-target="${esc(target)}"> Editar</button>
-          <button type="button" role="menuitem" data-menu-act="dup" data-target="${esc(target)}"> Duplicar</button>
-        `;
-        m.style.display = "block";
-        const r = btn.getBoundingClientRect();
-        const mw = m.offsetWidth || 140;
-        const mh = m.offsetHeight || 80;
-        let left = r.right - mw;
-        let top = r.bottom + 4;
-        if (left < 8) left = 8;
-        if (top + mh > window.innerHeight - 8) top = r.top - mh - 4;
-        m.style.left = left + "px";
-        m.style.top = top + "px";
-      }
-
-      window.addEventListener("scroll", closeRowMenu, true);
-      window.addEventListener("resize", closeRowMenu);
-      document.addEventListener("keydown", (e) => {
-        if (e.key === "Escape") closeRowMenu();
-      });
-
       document.addEventListener("click", (e) => {
         /* Cliques dentro do modal de detalhamento */
         const dSwitch = e.target.closest("[data-drill-switch]");
@@ -2560,34 +2662,17 @@
           return;
         }
 
-        const menuAct = e.target.closest("[data-menu-act]");
-        if (menuAct) {
-          e.preventDefault();
-          e.stopPropagation();
-          const act = menuAct.dataset.menuAct;
-          const [t, id] = menuAct.dataset.target.split(":");
-          closeRowMenu();
-          if (act === "edit") edit(t, id);
-          else if (act === "dup") edit(t, null, id);
-          return;
-        }
-
-        const menuBtn = e.target.closest("[data-menu]");
-        if (menuBtn) {
-          e.preventDefault();
-          e.stopPropagation();
-          openRowMenu(menuBtn, menuBtn.dataset.menu);
-          return;
-        }
-
-        if (!e.target.closest("#row-menu")) closeRowMenu();
-
-        const q = e.target.closest("[data-t],[data-n],[data-e],[data-s],[data-x],#usr");
+        const q = e.target.closest(
+          "[data-t],[data-n],[data-e],[data-s],[data-x],[data-dup],#usr",
+        );
         if (!q) return;
         e.preventDefault();
         if (q.dataset.t) {
           tab = q.dataset.t;
           render();
+        } else if (q.dataset.dup) {
+          const [t, id] = q.dataset.dup.split(":");
+          edit(t, id, true);
         } else if (q.dataset.x) exportXlsx(q.dataset.x);
         else if (q.dataset.n) edit(q.dataset.n);
         else if (q.dataset.e) {
@@ -2595,7 +2680,6 @@
           edit(t, id);
         } else if (q.dataset.s) {
           const [t, k] = q.dataset.s.split(":");
-          if (k === "dup") return;
           const s = sort[t];
           sort[t] = [k, s && s[0] == k ? -s[1] : 1];
           render();
@@ -2627,11 +2711,19 @@
           const stAuto = setorDaOrigem(F.orig);
           if (stAuto) {
             F.setor = stAuto;
-            if (F.utd && F.utd !== GER_LABEL && setorDaUtd(F.utd) !== stAuto) F.utd = "";
+            if (F.utd && F.utd !== GER_LABEL && setorDaUtd(F.utd) !== stAuto)
+              F.utd = "";
           }
         } else if (e.target.id == "fset") {
           F.setor = e.target.value;
-          if (F.utd && F.setor && F.utd !== GER_LABEL && setorDaUtd(F.utd) !== F.setor) F.utd = "";
+          if (
+            F.utd &&
+            F.setor &&
+            F.utd !== GER_LABEL &&
+            setorDaUtd(F.utd) !== F.setor
+          )
+            F.utd = "";
+          if (F.setor === SUPER) F.utd = "";
         } else if (e.target.id == "fu") {
           F.utd = e.target.value;
           if (F.utd) F.setor = setorDaUtd(F.utd) || F.setor;
